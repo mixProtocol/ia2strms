@@ -4,7 +4,7 @@ Splits an online XML file based on object attributes, creating .strm files
 prefixed with the source URL's path.
 
 .DESCRIPTION
-This script retrieves an XML file from a given URL, selects specific nodes,
+This script retrieves an XML file from a given URL, selects specific nodes (now using '//file'),
 and creates a separate .strm file for each node. The file content is the
 value of the name attribute, prefixed by the URL path (e.g., /path/to/data/).
 
@@ -12,7 +12,7 @@ value of the name attribute, prefixed by the URL path (e.g., /path/to/data/).
 The URL of the remote XML file to be downloaded and processed.
 
 .EXAMPLE
-.\Split-XmlWithUrlPrefix.ps1 -XmlUrl "https://server.com/media/playlists/movies.xml"
+.\Split-XmlWithUrlPrefix.ps1 -XmlUrl "https://server.com/media/playlists/videos.xml"
 #>
 param(
     [Parameter(Mandatory=$true)]
@@ -23,8 +23,8 @@ param(
 # 1. The destination directory for the new .strm files.
 $OutputDirectory = Join-Path -Path (Split-Path -Parent $MyInvocation.MyCommand.Definition) -ChildPath "StreamFiles"
 
-# 2. The XPath query to select the desired objects. (e.g., "//Item", "//Movie")
-$XPath = "//Item"
+# 2. The XPath query to select the desired objects. (SET TO "//file")
+$XPath = "//file"
 
 # 3. The XML attribute containing the name (used for the filename and final content).
 $NameAttribute = "name"
@@ -38,7 +38,7 @@ Write-Host "URL to process: $XmlUrl"
 try {
     # Use the [uri] type accelerator to parse the URL
     $UriObject = New-Object -TypeName System.Uri -ArgumentList $XmlUrl
-    # Extract the path (e.g., "/media/playlists/movies.xml")
+    # Extract the path (e.g., "/media/playlists/videos.xml")
     $SourcePath = $UriObject.AbsolutePath
     
     # We want the directory part, so we strip the filename (if present)
@@ -66,14 +66,14 @@ if (-not (Test-Path -Path $OutputDirectory)) {
 Write-Host "Downloading and parsing XML content..."
 try {
     # Download content and cast as XML
-    $XmlData = Invoke-RestMethod -Uri $XmlUrl
+    [xml]$XmlData = Invoke-RestMethod -Uri $XmlUrl
 }
 catch {
     Write-Host "ERROR: Could not retrieve XML from $XmlUrl. $($_.Exception.Message)" -ForegroundColor Red
     return
 }
 
-# 4. Select the target nodes/objects using XPath
+# 4. Select the target nodes/objects using the specified XPath
 try {
     $Nodes = Select-Xml -Xml $XmlData -XPath $XPath
 }
@@ -87,8 +87,8 @@ $FileCount = 0
 Write-Host "Found $($Nodes.Count) objects. Creating files..."
 
 foreach ($Node in $Nodes) {
-    # Get the value of the specified attribute
-    $FileNameBase = $Node.Node.Attributes.$NameAttribute.Value
+    # Access the attribute value directly on the Node object's inner XML object.
+    $FileNameBase = $Node.Node.$NameAttribute
 
     if (-not [string]::IsNullOrWhiteSpace($FileNameBase)) {
         # Sanitize the name for use as a filename
