@@ -5,32 +5,51 @@ param(
 
 # --- Configuration Variables ---
 # 1. The destination directory for the new .strm files.
-#    This creates a folder named 'StreamFiles' in the current script directory.
 $OutputDirectory = Join-Path -Path (Split-Path -Parent $MyInvocation.MyCommand.Definition) -ChildPath "StreamFiles"
 
-# 2. The XPath query to select the desired objects.
-#    You MUST adjust this to match your XML structure.
-#    Example: If your XML is <Root><Movie name="..."/></Root>, use "//Movie"
+# 2. The XPath query to select the desired objects. (e.g., "//Item", "//Movie")
 $XPath = "//Item"
 
-# 3. The XML attribute containing the name (used for the filename and content).
+# 3. The XML attribute containing the name (used for the filename and final content).
 $NameAttribute = "name"
 
 # --- Script Logic ---
 
-Write-Host "--- XML File Splitter ---"
+Write-Host "--- XML File Splitter (URL Path Prefix) ---"
 Write-Host "URL to process: $XmlUrl"
 
-# 1. Create the output directory if it doesn't exist
+# 1. Parse the URL to extract the path for the prefix
+try {
+    # Use the [uri] type accelerator to parse the URL
+    $UriObject = New-Object -TypeName System.Uri -ArgumentList $XmlUrl
+    # Extract the path (e.g., "/media/playlists/movies.xml")
+    $SourcePath = $UriObject.AbsolutePath
+    
+    # We want the directory part, so we strip the filename (if present)
+    $SourcePathPrefix = Split-Path -Path $SourcePath -Parent
+    
+    # Ensure it ends with a forward slash for proper prefixing (e.g., /media/playlists/)
+    if (-not $SourcePathPrefix.EndsWith('/')) {
+        $SourcePathPrefix += '/'
+    }
+    
+    Write-Host "Content Prefix derived from URL Path: $SourcePathPrefix" -ForegroundColor Yellow
+    
+} catch {
+    Write-Host "ERROR: Invalid URL format or failure during parsing." -ForegroundColor Red
+    return
+}
+
+# 2. Create the output directory if it doesn't exist
 if (-not (Test-Path -Path $OutputDirectory)) {
     Write-Host "Creating output directory: $OutputDirectory"
     New-Item -Path $OutputDirectory -ItemType Directory | Out-Null
 }
 
-# 2. Download the XML content
+# 3. Download the XML content
 Write-Host "Downloading and parsing XML content..."
 try {
-    # Use Invoke-RestMethod for direct object conversion of the XML
+    # Download content and cast as XML
     $XmlData = Invoke-RestMethod -Uri $XmlUrl
 }
 catch {
@@ -38,9 +57,8 @@ catch {
     return
 }
 
-# 3. Select the target nodes/objects using XPath
+# 4. Select the target nodes/objects using XPath
 try {
-    # Select-Xml is the robust way to handle XML parsing and XPath queries
     $Nodes = Select-Xml -Xml $XmlData -XPath $XPath
 }
 catch {
@@ -48,26 +66,25 @@ catch {
     return
 }
 
-# 4. Loop through each selected node, extract the name, and write the file
+# 5. Loop through each selected node and write the file
 $FileCount = 0
 Write-Host "Found $($Nodes.Count) objects. Creating files..."
 
 foreach ($Node in $Nodes) {
-    # Get the value of the specified attribute (e.g., 'name')
+    # Get the value of the specified attribute
     $FileNameBase = $Node.Node.Attributes.$NameAttribute.Value
 
     if (-not [string]::IsNullOrWhiteSpace($FileNameBase)) {
-        # Sanitize the name to ensure it's a valid filename
+        # Sanitize the name for use as a filename
         $SafeFileNameBase = $FileNameBase -replace '[\\/:*?"<>|]', '_'
         
-        # Construct the final filename with the .strm suffix
+        # Construct the final filename
         $FileName = "$($SafeFileNameBase).strm"
-        
-        # Construct the full path
         $OutputPath = Join-Path -Path $OutputDirectory -ChildPath $FileName
         
-        # The content of the file should be the name attribute's value itself.
-        $Content = $FileNameBase
+        # --- Generate File Content ---
+        # The content is the URL Path Prefix followed by the attribute value
+        $Content = "$SourcePathPrefix$FileNameBase"
         
         # Write the content to the new file
         $Content | Set-Content -Path $OutputPath -Force
