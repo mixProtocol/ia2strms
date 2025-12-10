@@ -1,36 +1,46 @@
 <#
 .SYNOPSIS
-Splits an online XML file, creates .strm files with content that is the full URL
-to the stream file, ensuring Unix-style forward slashes in the path.
+Splits an online XML file, filtering objects by a wildcard filespec before creating .strm files.
 
 .DESCRIPTION
-This script retrieves an XML file from a given URL, selects all <file> nodes,
-and creates a separate .strm file for each node. The file content is the
-full stream URL (scheme + host + path prefix + name attribute), with all
+This script retrieves an XML file, selects all <file> nodes, and creates a separate .strm file
+only if the object's 'name' attribute matches the provided wildcard pattern (FileSpec). The
+file content is the full stream URL (scheme + host + path prefix + name attribute), with all
 path separators standardized to forward slashes (/).
 
 .PARAMETER XmlUrl
 The URL of the remote XML file to be downloaded and processed.
 
+.PARAMETER FileSpec
+The wildcard pattern used to match the 'name' attribute of the XML objects (e.g., 'video*.mp4').
+
 .EXAMPLE
-.\Split-XmlWithUrlPrefix.ps1 -XmlUrl "https://server.com/api/playlists/videos.xml"
+# Only process XML objects where the name attribute starts with 'clip'
+.\Split-XmlWithUrlPrefix.ps1 -XmlUrl "https://server.com/api/list.xml" -FileSpec "clip*.mp4"
+
+.EXAMPLE
+# Only process XML objects where the name attribute contains 'trailer'
+.\Split-XmlWithUrlPrefix.ps1 -XmlUrl "https://server.com/api/list.xml" -FileSpec "*trailer*"
 #>
 param(
     [Parameter(Mandatory=$true)]
-    [string]$XmlUrl
+    [string]$XmlUrl,
+
+    [Parameter(Mandatory=$true)]
+    [string]$FileSpec
 )
 
 # --- Configuration Variables ---
 $OutputDirectory = Join-Path -Path (Split-Path -Parent $MyInvocation.MyCommand.Definition) -ChildPath "StreamFiles"
 $XPath = "//file"
 $NameAttribute = "name"
-# Target separator is explicitly set to forward slash (/)
 $TargetSeparator = '/'
 
 # --- Script Logic ---
 
-Write-Host "--- XML File Splitter (Generating Full Stream URLs) ---"
+Write-Host "--- XML File Splitter (Filtering by Wildcard) ---"
 Write-Host "Source URL: $XmlUrl"
+Write-Host "File Specification: $FileSpec" -ForegroundColor Yellow
 
 # 1. Parse the URL to extract all components (Scheme, Authority/Host, and Path)
 try {
@@ -39,8 +49,7 @@ try {
     
     # 1a. Get the base for the stream URL (e.g., "https://server.com")
     $StreamUrlBase = "$($UriObject.Scheme)://$($UriObject.Authority)"
-    Write-Host "Stream URL Base: $StreamUrlBase" -ForegroundColor Cyan
-
+    
     # 1b. Get the path prefix (e.g., "/api/playlists/")
     $SourcePath = $UriObject.AbsolutePath
     $SourcePathPrefix = Split-Path -Path $SourcePath -Parent
@@ -50,7 +59,7 @@ try {
         $SourcePathPrefix += '/'
     }
     
-    Write-Host "Path Prefix: $SourcePathPrefix" -ForegroundColor Yellow
+    Write-Host "Stream URL Base: $StreamUrlBase" -ForegroundColor Cyan
     
 } catch {
     Write-Host "ERROR: Invalid URL format or failure during parsing." -ForegroundColor Red
@@ -84,35 +93,37 @@ catch {
 
 # 5. Loop through each selected node and write the file
 $FileCount = 0
-Write-Host "Found $($Nodes.Count) objects. Creating files..."
+Write-Host "Found $($Nodes.Count) total objects. Applying filter..."
 
 foreach ($Node in $Nodes) {
-    # Access the attribute value
     $FileNameBase = $Node.Node.$NameAttribute
 
     if (-not [string]::IsNullOrWhiteSpace($FileNameBase)) {
         
-        # --- Generate File Content (FULL URL) ---
-        # Content = Scheme + Host + Path Prefix + File Name Base
-        $Content = "$StreamUrlBase$SourcePathPrefix$FileNameBase"
+        # *** NEW FILTERING LOGIC ***
+        # Check if the name attribute matches the user-provided wildcard FileSpec
+        if ($FileNameBase -like $FileSpec) {
+            
+            # --- Generate File Content (FULL URL) ---
+            $Content = "$StreamUrlBase$SourcePathPrefix$FileNameBase"
 
-        # --- Normalization Step ---
-        # Replace all occurrences of either forward or backward slashes with the target forward slash (/)
-        $Content = $Content -replace '[/\\]', $TargetSeparator
-        
-        # Sanitize the name for use as a filename
-        $SafeFileNameBase = $FileNameBase -replace '[\\/:*?"<>|]', '_'
-        
-        # Construct the final filename and path
-        $FileName = "$($SafeFileNameBase).strm"
-        $OutputPath = Join-Path -Path $OutputDirectory -ChildPath $FileName
-        
-        # Write the content to the new file
-        $Content | Set-Content -Path $OutputPath -Force
-        $FileCount++
+            # --- Normalization Step ---
+            $Content = $Content -replace '[/\\]', $TargetSeparator
+            
+            # Sanitize the name for use as a filename
+            $SafeFileNameBase = $FileNameBase -replace '[\\/:*?"<>|]', '_'
+            
+            # Construct the final filename and path
+            $FileName = "$($SafeFileNameBase).strm"
+            $OutputPath = Join-Path -Path $OutputDirectory -ChildPath $FileName
+            
+            # Write the content to the new file
+            $Content | Set-Content -Path $OutputPath -Force
+            $FileCount++
+        }
     }
 }
 
 Write-Host "---"
 Write-Host "Processing Complete." -ForegroundColor Green
-Write-Host "Successfully created $FileCount .strm files in $OutputDirectory" -ForegroundColor Green
+Write-Host "Successfully created $FileCount .strm files matching '$FileSpec' in $OutputDirectory" -ForegroundColor Green
