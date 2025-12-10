@@ -1,12 +1,13 @@
 <#
 .SYNOPSIS
 Splits an online XML file based on object attributes, creating .strm files
-prefixed with the source URL's path.
+prefixed with the source URL's path, and ensuring Unix-style forward slashes in content.
 
 .DESCRIPTION
-This script retrieves an XML file from a given URL, selects specific nodes (now using '//file'),
+This script retrieves an XML file from a given URL, selects all <file> nodes,
 and creates a separate .strm file for each node. The file content is the
-value of the name attribute, prefixed by the URL path (e.g., /path/to/data/).
+value of the name attribute, prefixed by the URL path, with all path separators
+standardized to forward slashes (/).
 
 .PARAMETER XmlUrl
 The URL of the remote XML file to be downloaded and processed.
@@ -20,31 +21,25 @@ param(
 )
 
 # --- Configuration Variables ---
-# 1. The destination directory for the new .strm files.
 $OutputDirectory = Join-Path -Path (Split-Path -Parent $MyInvocation.MyCommand.Definition) -ChildPath "StreamFiles"
-
-# 2. The XPath query to select the desired objects. (SET TO "//file")
 $XPath = "//file"
-
-# 3. The XML attribute containing the name (used for the filename and final content).
 $NameAttribute = "name"
+# Target separator is explicitly set to forward slash (/)
+$TargetSeparator = '/'
 
 # --- Script Logic ---
 
-Write-Host "--- XML File Splitter (URL Path Prefix) ---"
+Write-Host "--- XML File Splitter (Forcing Unix/URL Path Style) ---"
 Write-Host "URL to process: $XmlUrl"
 
 # 1. Parse the URL to extract the path for the prefix
 try {
     # Use the [uri] type accelerator to parse the URL
     $UriObject = New-Object -TypeName System.Uri -ArgumentList $XmlUrl
-    # Extract the path (e.g., "/media/playlists/videos.xml")
     $SourcePath = $UriObject.AbsolutePath
-    
-    # We want the directory part, so we strip the filename (if present)
     $SourcePathPrefix = Split-Path -Path $SourcePath -Parent
     
-    # Ensure it ends with a forward slash for proper prefixing (e.g., /media/playlists/)
+    # Ensure the prefix ends with a forward slash (/) as this is derived from a URL path
     if (-not $SourcePathPrefix.EndsWith('/')) {
         $SourcePathPrefix += '/'
     }
@@ -56,16 +51,15 @@ try {
     return
 }
 
-# 2. Create the output directory if it doesn't exist
+# 2. Create the output directory
 if (-not (Test-Path -Path $OutputDirectory)) {
     Write-Host "Creating output directory: $OutputDirectory"
     New-Item -Path $OutputDirectory -ItemType Directory | Out-Null
 }
 
-# 3. Download the XML content
+# 3. Download and Parse the XML content
 Write-Host "Downloading and parsing XML content..."
 try {
-    # Download content and cast as XML
     [xml]$XmlData = Invoke-RestMethod -Uri $XmlUrl
 }
 catch {
@@ -73,7 +67,7 @@ catch {
     return
 }
 
-# 4. Select the target nodes/objects using the specified XPath
+# 4. Select the target nodes/objects
 try {
     $Nodes = Select-Xml -Xml $XmlData -XPath $XPath
 }
@@ -87,20 +81,24 @@ $FileCount = 0
 Write-Host "Found $($Nodes.Count) objects. Creating files..."
 
 foreach ($Node in $Nodes) {
-    # Access the attribute value directly on the Node object's inner XML object.
     $FileNameBase = $Node.Node.$NameAttribute
 
     if (-not [string]::IsNullOrWhiteSpace($FileNameBase)) {
-        # Sanitize the name for use as a filename
-        $SafeFileNameBase = $FileNameBase -replace '[\\/:*?"<>|]', '_'
-        
-        # Construct the final filename
-        $FileName = "$($SafeFileNameBase).strm"
-        $OutputPath = Join-Path -Path $OutputDirectory -ChildPath $FileName
         
         # --- Generate File Content ---
         # The content is the URL Path Prefix followed by the attribute value
         $Content = "$SourcePathPrefix$FileNameBase"
+
+        # --- Normalization Step ---
+        # Replace all occurrences of either forward or backward slashes with the target forward slash (/)
+        $Content = $Content -replace '[/\\]', $TargetSeparator
+        
+        # Sanitize the name for use as a filename
+        $SafeFileNameBase = $FileNameBase -replace '[\\/:*?"<>|]', '_'
+        
+        # Construct the final filename and path
+        $FileName = "$($SafeFileNameBase).strm"
+        $OutputPath = Join-Path -Path $OutputDirectory -ChildPath $FileName
         
         # Write the content to the new file
         $Content | Set-Content -Path $OutputPath -Force
