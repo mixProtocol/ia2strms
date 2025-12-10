@@ -1,3 +1,19 @@
+<#
+.SYNOPSIS
+Splits an online XML file based on object attributes, creating .strm files
+prefixed with the source URL's path.
+
+.DESCRIPTION
+This script retrieves an XML file from a given URL, selects specific nodes,
+and creates a separate .strm file for each node. The file content is the
+value of the name attribute, prefixed by the URL path (e.g., /path/to/data/).
+
+.PARAMETER XmlUrl
+The URL of the remote XML file to be downloaded and processed.
+
+.EXAMPLE
+.\Split-XmlWithUrlPrefix.ps1 -XmlUrl "https://server.com/media/playlists/movies.xml"
+#>
 param(
     [Parameter(Mandatory=$true)]
     [string]$XmlUrl
