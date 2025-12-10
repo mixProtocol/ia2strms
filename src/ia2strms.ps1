@@ -1,22 +1,24 @@
 <#
 .SYNOPSIS
-Splits an online XML file, filtering objects by a wildcard filespec before creating .strm files.
-Organizes output files into a subfolder named after the URL's identifier.
+For a given Internet Archive item (iaItem), this script creates a folder of .strm files (based on the iaItem's _files.xml) that match a given wildcard-enabled filespec.
 
 .DESCRIPTION
-This script corrects the XML URL, dynamically constructs the required filename, and retrieves the XML.
-It filters <file> nodes by a wildcard pattern. The output .strm files (containing fully URL-escaped
-paths) are placed in a subfolder named after the item identifier (e.g., 'StreamFiles/peg-cat-full-series/').
+This script first corrects the base of the XmlUrl for archive.org and dynamically determines
+the required XML filename. It retrieves the XML, selects all <file> nodes, and creates a
+separate .strm file only if the object's 'name' attribute matches the provided wildcard pattern.
+The output .strm files (containing fully URL-escaped paths) are placed in a subfolder named
+after the item identifier.
 
 .PARAMETER XmlUrl
-The URL of the remote XML file to be downloaded and processed.
+The URL of the remote XML file to be downloaded and processed. This URL should point to the
+Internet Archive item identifier (e.g., https://archive.org/details/IDENTIFIER).
 
 .PARAMETER FileSpec
 The wildcard pattern used to match the 'name' attribute of the XML objects (e.g., 'video*.mp4').
 
 .EXAMPLE
 # Output files go into .\StreamFiles\peg-cat-full-series\
-.\Split-XmlWithUrlPrefix.ps1 -XmlUrl "https://archive.org/details/peg-cat-full-series" -FileSpec "*.mp4"
+.\ia2strms.ps1 -XmlUrl "https://archive.org/details/peg-cat-full-series" -FileSpec "*.mp4"
 #>
 param(
     [Parameter(Mandatory=$true)]
@@ -37,7 +39,7 @@ $ArchiveDownloadPrefix = "https://archive.org/download/"
 
 # --- Script Logic ---
 
-Write-Host "--- XML File Splitter (Organized Output and URL Escaping) ---"
+Write-Host "--- XML File Splitter (Dynamic Suffix and URL Escaping) ---"
 Write-Host "Initial URL: $XmlUrl"
 Write-Host "File Specification: $FileSpec" -ForegroundColor Yellow
 
@@ -110,7 +112,6 @@ try {
 # 4. Create the final output directory (including the subfolder)
 if (-not (Test-Path -Path $OutputDirectory)) {
     Write-Host "Creating output directory: $OutputDirectory"
-    # Use -Force and -Type Directory to ensure the full path is created
     New-Item -Path $OutputDirectory -ItemType Directory -Force | Out-Null
 }
 
@@ -152,6 +153,7 @@ foreach ($Node in $Nodes) {
             $Content = "$StreamUrlBase$SourcePathPrefix$EscapedFileName"
 
             # --- Final Normalization ---
+            # Ensure final path uses only forward slashes (/)
             $Content = $Content -replace '[/\\]', $TargetSeparator
             
             # Sanitize the name for use as the local filename
