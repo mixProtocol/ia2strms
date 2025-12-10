@@ -1,19 +1,19 @@
 <#
 .SYNOPSIS
-Splits an online XML file based on object attributes, creating .strm files
-prefixed with the source URL's path, and ensuring Unix-style forward slashes in content.
+Splits an online XML file, creates .strm files with content that is the full URL
+to the stream file, ensuring Unix-style forward slashes in the path.
 
 .DESCRIPTION
 This script retrieves an XML file from a given URL, selects all <file> nodes,
 and creates a separate .strm file for each node. The file content is the
-value of the name attribute, prefixed by the URL path, with all path separators
-standardized to forward slashes (/).
+full stream URL (scheme + host + path prefix + name attribute), with all
+path separators standardized to forward slashes (/).
 
 .PARAMETER XmlUrl
 The URL of the remote XML file to be downloaded and processed.
 
 .EXAMPLE
-.\Split-XmlWithUrlPrefix.ps1 -XmlUrl "https://server.com/media/playlists/videos.xml"
+.\Split-XmlWithUrlPrefix.ps1 -XmlUrl "https://server.com/api/playlists/videos.xml"
 #>
 param(
     [Parameter(Mandatory=$true)]
@@ -29,22 +29,28 @@ $TargetSeparator = '/'
 
 # --- Script Logic ---
 
-Write-Host "--- XML File Splitter (Forcing Unix/URL Path Style) ---"
-Write-Host "URL to process: $XmlUrl"
+Write-Host "--- XML File Splitter (Generating Full Stream URLs) ---"
+Write-Host "Source URL: $XmlUrl"
 
-# 1. Parse the URL to extract the path for the prefix
+# 1. Parse the URL to extract all components (Scheme, Authority/Host, and Path)
 try {
     # Use the [uri] type accelerator to parse the URL
     $UriObject = New-Object -TypeName System.Uri -ArgumentList $XmlUrl
+    
+    # 1a. Get the base for the stream URL (e.g., "https://server.com")
+    $StreamUrlBase = "$($UriObject.Scheme)://$($UriObject.Authority)"
+    Write-Host "Stream URL Base: $StreamUrlBase" -ForegroundColor Cyan
+
+    # 1b. Get the path prefix (e.g., "/api/playlists/")
     $SourcePath = $UriObject.AbsolutePath
     $SourcePathPrefix = Split-Path -Path $SourcePath -Parent
     
-    # Ensure the prefix ends with a forward slash (/) as this is derived from a URL path
+    # Ensure the prefix ends with a forward slash (/)
     if (-not $SourcePathPrefix.EndsWith('/')) {
         $SourcePathPrefix += '/'
     }
     
-    Write-Host "Content Prefix derived from URL Path: $SourcePathPrefix" -ForegroundColor Yellow
+    Write-Host "Path Prefix: $SourcePathPrefix" -ForegroundColor Yellow
     
 } catch {
     Write-Host "ERROR: Invalid URL format or failure during parsing." -ForegroundColor Red
@@ -81,13 +87,14 @@ $FileCount = 0
 Write-Host "Found $($Nodes.Count) objects. Creating files..."
 
 foreach ($Node in $Nodes) {
+    # Access the attribute value
     $FileNameBase = $Node.Node.$NameAttribute
 
     if (-not [string]::IsNullOrWhiteSpace($FileNameBase)) {
         
-        # --- Generate File Content ---
-        # The content is the URL Path Prefix followed by the attribute value
-        $Content = "$SourcePathPrefix$FileNameBase"
+        # --- Generate File Content (FULL URL) ---
+        # Content = Scheme + Host + Path Prefix + File Name Base
+        $Content = "$StreamUrlBase$SourcePathPrefix$FileNameBase"
 
         # --- Normalization Step ---
         # Replace all occurrences of either forward or backward slashes with the target forward slash (/)
